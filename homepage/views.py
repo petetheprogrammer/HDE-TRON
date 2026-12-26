@@ -1,53 +1,103 @@
-import os
-import tempfile
-import json
-from django.conf import settings
-from django.shortcuts import render, redirect
+import csv
+from datetime import datetime, time
+
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
-from .forms import OCRUploadForm, ConfirmSerialForm
-from utils.ocr import ocr_space_file
+from django.core.paginator import Paginator
+from django.db.models import Count, Q
+from django.http import StreamingHttpResponse
+from django.shortcuts import redirect, render
+from django.utils import timezone
+from django.views.decorators.cache import never_cache
+from django.views.decorators.http import require_GET, require_http_methods
+
+from .forms import SerialRecordForm
 from .models import SerialRecord
 
+PAGE_SIZE = 12
+
+
+def inventory_scope(request):
+    day = timezone.localdate()
+    start = timezone.make_aware(datetime.combine(day, time.min))
+    owned = SerialRecord.objects.filter(uploader=request.user)
+    query = request.GET.get("q", "").strip()[:100]
+    period = "today" if request.GET.get("period") == "today" else "all"
+    results = owned
+    if query:
+        results = results.filter(serial_number__icontains=query)
+    if period == "today":
+        results = results.filter(processed_at__gte=start)
+    return owned, results, query, period, day, start
+
+
 @login_required
+@never_cache
+@require_http_methods(["GET", "POST"])
 def home(request):
-    # Initialize forms and variables
-    ocr_form     = OCRUploadForm(request.POST or None, request.FILES or None)
-    confirm_form = None
-    parsed_text  = None
-    raw_json     = None
+    form = SerialRecordForm(request.POST if request.method == "POST" else None)
+    if request.method == "POST" and form.is_valid():
+        record = form.save(commit=False)
+        record.uploader = request.user
+        record.worker_name = request.user.get_username()[:150]
+        record.save()
+        messages.success(request, f"Serial {record.serial_number} added to inventory.")
+        return redirect("home")
 
-    # Handle confirmation submission (from barcode scan)
-    if request.method == 'POST' and 'serial_number' in request.POST:
-        serial_number = request.POST.get('serial_number', '').strip()
-        # Worker name automatically comes from logged-in user
-        worker_name = request.user.username
-        
-        if serial_number:
-            try:
-                SerialRecord.objects.create(
-                    serial_number=serial_number,
-                    worker_name=worker_name,
-                    uploader=request.user
+    owned, results, query, period, day, start = inventory_scope(request)
+    metrics = owned.aggregate(
+        total=Count("pk"),
+        unique=Count("serial_number", distinct=True),
+        today=Count("pk", filter=Q(processed_at__gte=start)),
+    )
+    page = Paginator(results, PAGE_SIZE).get_page(request.GET.get("page"))
+    return render(
+        request,
+        "homepage/home.html",
+        {
+            "form": form,
+            "metrics": metrics,
+            "page": page,
+            "query": query,
+            "period": period,
+            "workspace_day": day,
+        },
+        status=400 if request.method == "POST" else 200,
+    )
+
+
+class CsvBuffer:
+    def write(self, value):
+        return value
+
+
+def csv_label(value):
+    # Spreadsheet programs can interpret a serial or account name as a formula.
+    if value[:1] in {"\t", "\r", "\n"} or value.lstrip().startswith(("=", "+", "-", "@")):
+        return "'" + value
+    return value
+
+
+@login_required
+@never_cache
+@require_GET
+def export_inventory(request):
+    _, results, _, _, day, _ = inventory_scope(request)
+    writer = csv.writer(CsvBuffer())
+
+    def rows():
+        yield "\ufeff" + writer.writerow(("Serial number", "Logged by", "Recorded at"))
+        for item in results.iterator(chunk_size=1000):
+            yield writer.writerow(
+                (
+                    csv_label(item.serial_number),
+                    csv_label(item.worker_name),
+                    timezone.localtime(item.processed_at).isoformat(timespec="seconds"),
                 )
-                messages.success(request, f'✅ Serial {serial_number} saved for {worker_name}!')
-                return redirect('home')
-            except Exception as e:
-                messages.error(request, f'Error saving: {str(e)}')
-        else:
-            messages.error(request, 'Serial number is required.')
-    
-    return render(request, 'homepage/home.html', {
-        'ocr_form':     ocr_form,
-        'confirm_form': confirm_form,
-        'parsed_text':  parsed_text,
-        'parsed':     json.dumps(raw_json, indent=2) if raw_json else None,
-        'username': request.user.username,
-    })
+            )
 
-#logout view
-def logout_view(request):
-    from django.contrib.auth import logout
-    logout(request)
-    messages.success(request, "You have been logged out successfully.")
-    return redirect('/loginpage/')
+    return StreamingHttpResponse(
+        rows(),
+        content_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="inventory-{day.isoformat()}.csv"'},
+    )

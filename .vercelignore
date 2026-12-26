@@ -1,0 +1,13 @@
+# Keep local databases, credentials, and generated output out of deployments.
+.env
+.env.*
+.env.example
+.local/
+*.sqlite3
+.venv/
+venv/
+**/__pycache__/
+staticfiles/
+*.py[cod]
+*.log
+.DS_Store

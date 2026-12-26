@@ -1,15 +1,41 @@
-<!DOCTYPE html>
-<html>
-<head><meta charset="utf-8"><title>Log In</title></head>
-<body>
-  <h1>Log In</h1>
-  {% if form.errors %}
-    <p style="color:red">Invalid credentials, please try again.</p>
-  {% endif %}
-  <form method="post">
-    {% csrf_token %}
-    {{ form.as_p }}
-    <button type="submit">Log in</button>
-  </form>
-</body>
-</html>
+{% extends "base.html" %}
+
+{% block title %}Sign in · HDE-TRON{% endblock %}
+
+{% block body %}
+<div class="auth-layout">
+    <section class="auth-brand" aria-labelledby="auth-brand-heading">
+        <a class="brand" href="{% url 'home' %}" aria-label="HDE-TRON home">
+            <span class="brand-icon" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+            <span>HDE<span class="brand-separator">-</span>TRON</span>
+        </a>
+        <div>
+            <h1 id="auth-brand-heading">Inventory tracking</h1>
+            <p>Log serial numbers and find the records you need.</p>
+        </div>
+        <div class="barcode-art" aria-hidden="true"></div>
+    </section>
+    <main id="main-content" class="auth-main">
+        <section class="auth-form" aria-labelledby="sign-in-heading">
+            <h2 id="sign-in-heading">Sign in</h2>
+            <p>Use your HDE-TRON account.</p>
+            <form method="post">
+                {% csrf_token %}
+                {% if next %}<input type="hidden" name="next" value="{{ next }}">{% endif %}
+                {% for error in form.non_field_errors %}<p class="field-error auth-error" role="alert">{{ error }}</p>{% endfor %}
+                <div class="field">
+                    {{ form.username.label_tag }}
+                    {{ form.username }}
+                    {% for error in form.username.errors %}<p class="field-error">{{ error }}</p>{% endfor %}
+                </div>
+                <div class="field">
+                    {{ form.password.label_tag }}
+                    {{ form.password }}
+                    {% for error in form.password.errors %}<p class="field-error">{{ error }}</p>{% endfor %}
+                </div>
+                <button type="submit" class="button button-primary">Sign in</button>
+            </form>
+        </section>
+    </main>
+</div>
+{% endblock %}

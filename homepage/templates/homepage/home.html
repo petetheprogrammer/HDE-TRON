@@ -1,300 +1,177 @@
+{% extends "base.html" %}
 {% load static %}
-<!DOCTYPE html>
-<html>
-<head>
-    <meta charset="utf-8">
-    <title>Barcode Scanner</title>
-    <style>
-        .container { max-width: 600px; margin: 0 auto; padding: 20px; }
-        .form-section { margin-bottom: 2rem; }
-        .camera-preview { text-align: center; margin: 20px 0; }
-        .messages { margin-bottom: 1rem; }
-        .logout-section { margin-top: 30px; text-align: center; }
-        .scan-results { margin: 20px 0; padding: 15px; background: #f5f5f5; border-radius: 5px; }
-        .barcode-item { margin: 10px 0; padding: 10px; background: white; border-radius: 3px; }
-        .btn { padding: 10px 20px; font-size: 16px; border: none; border-radius: 5px; cursor: pointer; margin: 5px; }
-        .btn-primary { background: #007bff; color: white; }
-        .btn-success { background: #28a745; color: white; }
-        .btn-secondary { background: #6c757d; color: white; }
-        .btn-danger { background: #dc3545; color: white; }
-        .support-info { padding: 10px; background: #e9ecef; border-radius: 5px; margin-bottom: 20px; }
-        .header-container { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; padding-bottom: 10px; border-bottom: 1px solid #dee2e6; }
-        .user-info { text-align: right; font-size: 14px; }
-    </style>
-</head>
-<body>
-    <div class="container">
-        <!-- Header with logged-in user info -->
-        <div class="header-container">
-            <h1>Barcode Scanner</h1>
-            <div class="user-info">
-                <small style="color: #6c757d;">Logged in as:</small><br>
-                <strong>{{ username }}</strong>
+
+{% block title %}Inventory · HDE-TRON{% endblock %}
+{% block extra_head %}<script defer src="{% static 'hde/scanner.js' %}"></script>{% endblock %}
+
+{% block body %}
+<div class="workspace">
+    <aside class="sidebar">
+        <a class="brand" href="{% url 'home' %}" aria-label="HDE-TRON home">
+            <span class="brand-icon" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+            <span>HDE<span class="brand-separator">-</span>TRON</span>
+        </a>
+        <nav class="workspace-nav" aria-label="Workspace">
+            <a class="nav-link" href="{% url 'home' %}" aria-current="page"><span class="nav-mark" aria-hidden="true"></span> Inventory</a>
+            {% if request.user.is_staff %}
+                <a class="nav-link" href="{% url 'admin:index' %}"><span class="nav-mark nav-mark-outline" aria-hidden="true"></span> Administration</a>
+            {% endif %}
+        </nav>
+        <div class="sidebar-account">
+            <span class="avatar" aria-hidden="true">{{ request.user.get_username|slice:":1"|upper }}</span>
+            <span class="account-name" title="{{ request.user.get_username }}">{{ request.user.get_username }}</span>
+            <form method="post" action="{% url 'logout' %}">
+                {% csrf_token %}
+                <button type="submit" class="quiet-button">Sign out</button>
+            </form>
+        </div>
+    </aside>
+
+    <main id="main-content" class="main-content">
+        <div class="content-width">
+            <header class="page-header">
+                <div>
+                    <h1>Inventory</h1>
+                    <p>Log serial numbers and review your records.</p>
+                </div>
+                <time class="workspace-date" datetime="{{ workspace_day|date:'Y-m-d' }}">{{ workspace_day|date:"D, M j, Y" }}</time>
+            </header>
+
+            {% if messages %}
+                <div class="alerts" role="status">
+                    {% for message in messages %}<p class="alert">{{ message }}</p>{% endfor %}
+                </div>
+            {% endif %}
+
+            <section class="metrics" aria-label="Inventory summary">
+                <div class="metric metric-primary">
+                    <span class="metric-label">Total records</span>
+                    <strong>{{ metrics.total }}</strong>
+                </div>
+                <div class="metric">
+                    <span class="metric-label">Unique serials</span>
+                    <strong>{{ metrics.unique }}</strong>
+                </div>
+                <div class="metric">
+                    <span class="metric-label">Recorded today</span>
+                    <strong>{{ metrics.today }}</strong>
+                </div>
+            </section>
+
+            <div class="work-area">
+                <section class="panel capture-panel" aria-labelledby="capture-heading">
+                    <header class="panel-heading">
+                        <span class="capture-mark" aria-hidden="true"></span>
+                        <div>
+                            <h2 id="capture-heading">Log a serial</h2>
+                            <p>Type it in or scan a label.</p>
+                        </div>
+                    </header>
+                    <form method="post" action="{% url 'home' %}" class="capture-form">
+                        {% csrf_token %}
+                        <label for="{{ form.serial_number.id_for_label }}">Serial number</label>
+                        {{ form.serial_number }}
+                        {% for error in form.serial_number.errors %}
+                            <p class="field-error" role="alert">{{ error }}</p>
+                        {% endfor %}
+                        <p class="field-help" id="serial-help">USB barcode scanners can type into this field.</p>
+                        <button class="button button-primary" type="submit">Save record</button>
+                    </form>
+
+                    <div class="scanner" data-scanner data-decoder-src="{% static 'hde/vendor/zxing.min.js' %}">
+                        <div class="scanner-heading">
+                            <h3>Scan a label</h3>
+                            <p id="scanner-status" role="status">Checking scanner availability...</p>
+                        </div>
+                        <div class="scanner-actions" aria-label="Scanner controls">
+                            <button class="button button-secondary" data-scan-once type="button" disabled>Scan once</button>
+                            <button class="button button-secondary" data-scan-continuous type="button" disabled>Continuous</button>
+                            <label class="button button-secondary image-button" data-scan-image>
+                                From image
+                                <input type="file" accept="image/*" disabled aria-label="Scan from image">
+                            </label>
+                        </div>
+                        <noscript><p class="field-help">Camera and image scanning require JavaScript. Manual entry works above.</p></noscript>
+                        <div class="camera" data-camera hidden>
+                            <div class="camera-preview">
+                                <video data-video muted playsinline aria-label="Barcode scanner preview"></video>
+                                <div class="camera-guide" aria-hidden="true"></div>
+                            </div>
+                            <button class="button button-secondary" data-scan-stop type="button">Stop camera</button>
+                        </div>
+                        <div class="detected-codes" data-detected hidden>
+                            <h4>Detected codes</h4>
+                            <ul data-code-list></ul>
+                        </div>
+                    </div>
+                </section>
+
+                <section class="panel history-panel" aria-labelledby="history-heading">
+                    <header class="panel-heading history-heading">
+                        <div>
+                            <h2 id="history-heading">Record history</h2>
+                            <p>Records saved by your account.</p>
+                        </div>
+                        <a class="button button-secondary export-button" href="{% url 'inventory_export' %}{% querystring q=query period=period page=None %}">Export CSV</a>
+                    </header>
+                    <form method="get" action="{% url 'home' %}" class="filter-form" role="search">
+                        <div class="search-input">
+                            <span class="search-mark" aria-hidden="true"></span>
+                            <label class="visually-hidden" for="filter-query">Search serial numbers</label>
+                            <input id="filter-query" name="q" type="search" maxlength="100" value="{{ query }}" placeholder="Search serials">
+                        </div>
+                        <label class="visually-hidden" for="filter-period">Record date</label>
+                        <select id="filter-period" name="period">
+                            <option value="all"{% if period == "all" %} selected{% endif %}>Any date</option>
+                            <option value="today"{% if period == "today" %} selected{% endif %}>Today</option>
+                        </select>
+                        <button class="button button-secondary" type="submit">Filter</button>
+                        {% if query or period != "all" %}
+                            <a class="text-link filter-clear" href="{% url 'home' %}">Clear</a>
+                        {% endif %}
+                    </form>
+
+                    {% if page.object_list %}
+                        <div class="table-wrap">
+                            <table class="records-table">
+                                <caption class="visually-hidden">Inventory records, newest first</caption>
+                                <thead><tr><th scope="col">Serial number</th><th scope="col">Logged by</th><th scope="col">Recorded</th></tr></thead>
+                                <tbody>
+                                {% for record in page %}
+                                    <tr>
+                                        <td class="serial-cell">{{ record.serial_number }}</td>
+                                        <td>{{ record.worker_name }}</td>
+                                        <td><time datetime="{{ record.processed_at|date:'c' }}">{{ record.processed_at|date:"M j" }} <span>{{ record.processed_at|date:"g:i A" }}</span></time></td>
+                                    </tr>
+                                {% endfor %}
+                                </tbody>
+                            </table>
+                        </div>
+                        <footer class="table-footer">
+                            <span>{{ page.start_index }}&ndash;{{ page.end_index }} of {{ page.paginator.count }}</span>
+                            {% if page.has_other_pages %}
+                                <nav class="pagination" aria-label="Inventory pages">
+                                    {% if page.has_previous %}<a href="{% querystring q=query period=period page=page.previous_page_number %}" class="button button-secondary">Previous</a>{% endif %}
+                                    {% if page.has_next %}<a href="{% querystring q=query period=period page=page.next_page_number %}" class="button button-secondary">Next</a>{% endif %}
+                                </nav>
+                            {% endif %}
+                        </footer>
+                    {% else %}
+                        <div class="empty-state">
+                            <span class="empty-mark" aria-hidden="true"></span>
+                            {% if query or period != "all" %}
+                                <h3>No matching records</h3>
+                                <p>Try another serial or clear your filters.</p>
+                                <a class="text-link" href="{% url 'home' %}">Clear filters</a>
+                            {% else %}
+                                <h3>No records yet</h3>
+                                <p>Save a serial number to start your inventory history.</p>
+                            {% endif %}
+                        </div>
+                    {% endif %}
+                </section>
             </div>
         </div>
-
-        <!-- Messages Section -->
-        <div class="messages">
-            {% for msg in messages %}
-                <p style="color: {% if msg.tags == 'error' %}red{% else %}green{% endif %}">
-                    {{ msg }}
-                </p>
-            {% endfor %}
-        </div>
-
-        <!-- Browser Support Check -->
-        <div id="supportCheck" class="support-info">
-            <p>Checking barcode detection support...</p>
-        </div>
-
-        <!-- Camera Preview Section -->
-        <div class="camera-preview">
-            <video id="video" autoplay playsinline style="width:100%; max-width:400px;"></video>
-            <br>
-            <button id="scanBtn" type="button" class="btn btn-primary">📷 Scan Barcode</button>
-            <button id="continuousBtn" type="button" class="btn btn-primary">🔄 Continuous Scan</button>
-            <button id="stopBtn" type="button" class="btn btn-danger" style="display:none;">⏹️ Stop</button>
-        </div>
-
-        <!-- File Upload Option -->
-        <div class="form-section">
-            <label>
-                📁 Or Upload Image:<br>
-                <input id="fileUpload" type="file" accept="image/*" style="margin-top: 10px;">
-            </label>
-        </div>
-
-        <!-- Scan Results -->
-        <div id="scanResults" class="scan-results" style="display:none;">
-            <h3>Detected Barcodes:</h3>
-            <div id="barcodeList"></div>
-        </div>
-
-        <!-- Simplified Confirmation Form -->
-        <div id="confirmSection" class="form-section" style="display:none;">
-            <h2>Confirm Serial Number</h2>
-            <form method="post">
-                {% csrf_token %}
-                <div style="margin-bottom: 15px;">
-                    <label for="serialNumber">Serial Number:</label><br>
-                    <input type="text" id="serialNumber" name="serial_number" style="width: 100%; padding: 8px; margin-top: 5px;">
-                </div>
-                <!-- Hidden field automatically uses logged-in user -->
-                <input type="hidden" name="worker_name" value="{{ username }}">
-                
-                <button type="submit" class="btn btn-success">💾 Confirm & Save</button>
-                <button type="button" id="cancelBtn" class="btn btn-secondary">❌ Cancel</button>
-            </form>
-        </div>
-
-        <!-- OCR Fallback Form (for browsers without barcode detection) -->
-        <div id="ocrFallback" class="form-section" style="display:none;">
-            <h3>OCR Fallback</h3>
-            <p>No barcode detected. Upload image for OCR processing:</p>
-            <form method="post" enctype="multipart/form-data">
-                {% csrf_token %}
-                <input type="file" name="file_image" accept="image/*" required>
-                <button type="submit" class="btn btn-secondary">Run OCR</button>
-            </form>
-        </div>
-
-        <!-- Logout Section -->
-        <div class="logout-section">
-            <form action="{% url 'logout' %}" method="post" style="display:inline;">
-                {% csrf_token %}
-                <button type="submit" class="btn btn-danger">Log out</button>
-            </form>
-        </div>
-    </div>
-
-    <script>
-        const video = document.getElementById('video');
-        const scanBtn = document.getElementById('scanBtn');
-        const continuousBtn = document.getElementById('continuousBtn');
-        const stopBtn = document.getElementById('stopBtn');
-        const fileUpload = document.getElementById('fileUpload');
-        const scanResults = document.getElementById('scanResults');
-        const barcodeList = document.getElementById('barcodeList');
-        const supportCheck = document.getElementById('supportCheck');
-        const confirmSection = document.getElementById('confirmSection');
-        const serialNumber = document.getElementById('serialNumber');
-        const cancelBtn = document.getElementById('cancelBtn');
-        const ocrFallback = document.getElementById('ocrFallback');
-        
-        let barcodeDetector = null;
-        let isScanning = false;
-        let scanInterval = null;
-        let currentStream = null;
-
-        // Check browser support and initialize
-        async function init() {
-            // Check BarcodeDetector support
-            if (!('BarcodeDetector' in window)) {
-                supportCheck.innerHTML = '<p style="color: red;">❌ Barcode Detection not supported. Using OCR fallback only.</p>';
-                ocrFallback.style.display = 'block';
-                return false;
-            }
-
-            try {
-                // Get supported formats
-                const supportedFormats = await BarcodeDetector.getSupportedFormats();
-                supportCheck.innerHTML = `
-                    <p style="color: green;">✅ Barcode Detection supported!</p>
-                    <details>
-                        <summary>Supported formats (${supportedFormats.length})</summary>
-                        <p>${supportedFormats.join(', ')}</p>
-                    </details>
-                `;
-
-                // Create detector with all supported formats
-                barcodeDetector = new BarcodeDetector({ formats: supportedFormats });
-
-                // Initialize camera
-                await initCamera();
-                return true;
-
-            } catch (error) {
-                supportCheck.innerHTML = '<p style="color: red;">❌ Error initializing barcode detection: ' + error.message + '</p>';
-                ocrFallback.style.display = 'block';
-                return false;
-            }
-        }
-
-        // Initialize camera
-        async function initCamera() {
-            try {
-                currentStream = await navigator.mediaDevices.getUserMedia({ 
-                    video: { facingMode: "environment" } 
-                });
-                video.srcObject = currentStream;
-            } catch (err) {
-                console.warn("Camera not available:", err);
-                supportCheck.innerHTML += '<p style="color: orange;">⚠️ Camera access denied. Use file upload instead.</p>';
-            }
-        }
-
-        // Scan for barcodes
-        async function scanBarcodes(source = video) {
-            if (!barcodeDetector) return;
-
-            try {
-                const barcodes = await barcodeDetector.detect(source);
-                
-                if (barcodes.length > 0) {
-                    displayResults(barcodes);
-                    if (isScanning) stopContinuousScanning();
-                } else if (!isScanning) {
-                    displayNoResults();
-                }
-            } catch (error) {
-                console.error('Detection error:', error);
-                if (!isScanning) {
-                    barcodeList.innerHTML = '<p style="color: red;">Detection error: ' + error.message + '</p>';
-                    scanResults.style.display = 'block';
-                }
-            }
-        }
-
-        // Display scan results
-        function displayResults(barcodes) {
-            let html = '';
-            
-            barcodes.forEach((barcode, index) => {
-                html += `
-                    <div class="barcode-item">
-                        <strong>Barcode ${index + 1}:</strong><br>
-                        <strong>Format:</strong> ${barcode.format}<br>
-                        <strong>Value:</strong> ${barcode.rawValue}<br>
-                        <button type="button" onclick="useBarcode('${barcode.rawValue.replace(/'/g, "\\'")}')" class="btn btn-success">
-                            ✅ Use This Value
-                        </button>
-                    </div>
-                `;
-            });
-
-            barcodeList.innerHTML = html;
-            scanResults.style.display = 'block';
-            ocrFallback.style.display = 'none';
-        }
-
-        // Display no results
-        function displayNoResults() {
-            barcodeList.innerHTML = `
-                <p>No barcodes detected.</p>
-                
-            `;
-            scanResults.style.display = 'block';
-        }
-
-        // Use detected barcode value
-        function useBarcode(value) {
-            serialNumber.value = value;
-            confirmSection.style.display = 'block';
-            scanResults.style.display = 'none';
-        }
-
-        // Show OCR fallback
-        function showOcrFallback() {
-            ocrFallback.style.display = 'block';
-            scanResults.style.display = 'none';
-        }
-
-        // File upload handler
-        fileUpload.addEventListener('change', (e) => {
-            const file = e.target.files[0];
-            if (file) {
-                const img = new Image();
-                img.onload = () => scanBarcodes(img);
-                img.src = URL.createObjectURL(file);
-            }
-        });
-
-        // Start continuous scanning
-        function startContinuousScanning() {
-            if (isScanning) return;
-            
-            isScanning = true;
-            scanBtn.style.display = 'none';
-            continuousBtn.style.display = 'none';
-            stopBtn.style.display = 'inline-block';
-            
-            scanInterval = setInterval(() => scanBarcodes(), 500);
-        }
-
-        // Stop continuous scanning
-        function stopContinuousScanning() {
-            isScanning = false;
-            if (scanInterval) {
-                clearInterval(scanInterval);
-                scanInterval = null;
-            }
-            
-            scanBtn.style.display = 'inline-block';
-            continuousBtn.style.display = 'inline-block';
-            stopBtn.style.display = 'none';
-        }
-
-        // Event listeners
-        scanBtn.addEventListener('click', () => scanBarcodes());
-        continuousBtn.addEventListener('click', startContinuousScanning);
-        stopBtn.addEventListener('click', stopContinuousScanning);
-
-        // Cancel confirmation
-        cancelBtn.addEventListener('click', () => {
-            confirmSection.style.display = 'none';
-            scanResults.style.display = 'none';
-        });
-
-        // Clean up on page unload
-        window.addEventListener('beforeunload', () => {
-            stopContinuousScanning();
-            if (currentStream) {
-                currentStream.getTracks().forEach(track => track.stop());
-            }
-        });
-
-        // Initialize when page loads
-        init();
-    </script>
-</body>
-</html>
+    </main>
+</div>
+{% endblock %}

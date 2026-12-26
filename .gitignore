@@ -1,6 +1,23 @@
-user=postgres.gyznpobzhqlkodhdmceu 
-password=adminhde 
-host=aws-0-us-east-2.pooler.supabase.com
-port=6543
-dbname=postgres
-engine=django.db.backends.postgresql_psycop2
+# Configuration and local data
+.env
+.env.*
+!.env.example
+db.sqlite3
+*.sqlite3
+.local/
+
+# Python and generated output
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.log
+.coverage
+.pytest_cache/
+staticfiles/
+
+# Editors and operating systems
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

@@ -1,23 +1,21 @@
-# homepage/forms.py
 from django import forms
 
-class OCRUploadForm(forms.Form):
-    image = forms.ImageField(label="Select image to OCR")
-    
-    def clean_image(self):
-        img = self.cleaned_data.get('image')
-        if img and img.size > 1024 * 1024:  # 1 MB
-            raise forms.ValidationError("File too large (max 1 MB).")
-        return img
+from .models import SerialRecord
 
-class ConfirmSerialForm(forms.Form):
-    serial_number = forms.CharField(
-        max_length=100,
-        label="Serial Number",
-        help_text="Edit if OCR made a mistake"
-    )
-    worker_name = forms.CharField(
-        max_length=100,
-        label="Employee Name",
-        help_text="Edit if OCR made a mistake"
-    )
+
+class SerialRecordForm(forms.ModelForm):
+    class Meta:
+        model = SerialRecord
+        fields = ["serial_number"]
+        labels = {"serial_number": "Serial number"}
+        widgets = {
+            "serial_number": forms.TextInput(
+                attrs={
+                    "placeholder": "e.g. HDT-84027",
+                    "autocomplete": "off",
+                    "autocapitalize": "none",
+                    "spellcheck": "false",
+                    "aria-describedby": "serial-help",
+                }
+            )
+        }
